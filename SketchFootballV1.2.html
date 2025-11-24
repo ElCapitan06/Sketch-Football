@@ -1,0 +1,784 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Kağıt Kalem Penaltı: Şans Ruleti</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Patrick+Hand&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Patrick Hand', cursive; background-color: #e3dac9; background-image: radial-gradient(#d0c0a0 1px, transparent 1px), repeating-linear-gradient(#e3dac9 0, #e3dac9 24px, #c0b090 25px); background-size: 20px 20px, 100% 25px; overflow-x: hidden; user-select: none; }
+        .paper-shadow { box-shadow: 0 10px 20px rgba(0,0,0,0.19), 0 6px 6px rgba(0,0,0,0.23); }
+        .tape { background-color: rgba(255, 255, 255, 0.4); box-shadow: 0 1px 3px rgba(0,0,0,0.2); transform: rotate(-2deg); backdrop-filter: blur(1px); }
+        .grid-paper { background-color: #fdfbf7; background-image: linear-gradient(#e1e1e1 1px, transparent 1px), linear-gradient(90deg, #e1e1e1 1px, transparent 1px); background-size: 20px 20px; }
+        .handwritten-btn { border: 3px solid #333; border-radius: 255px 15px 225px 15px / 15px 225px 15px 255px; transition: all 0.1s; background: #fff; font-weight: bold; box-shadow: 2px 2px 0px #333; cursor: pointer; }
+        .handwritten-btn:active { transform: translate(2px, 2px); box-shadow: none; }
+        .handwritten-btn.active { background-color: #333; color: #fff; }
+        .handwritten-btn:disabled { background-color: #ddd; color: #888; border-color: #888; box-shadow: none; cursor: not-allowed; }
+        .team-logo { width: 35px; height: 35px; display: flex; align-items: center; justify-content: center; font-size: 0.9rem; font-weight: bolder; border: 2px solid #333; border-radius: 255px 15px 225px 15px / 15px 225px 15px 255px; box-shadow: 1px 1px 0px rgba(0,0,0,0.3); background-color: #fff; text-shadow: 1px 1px 0 rgba(255,255,255,0.7); }
+        .home-logo { transform: rotate(-4deg); } .away-logo { transform: rotate(3deg); }
+        .roulette-box { border: 2px solid #666; border-radius: 50% 40% 60% 50% / 50% 60% 40% 50%; display: flex; align-items: center; justify-content: center; background: rgba(255,255,255,0.8); transform: rotate(-5deg); box-shadow: 0 2px 4px rgba(0,0,0,0.2); }
+        .pos-btn { font-size: 0.8rem; padding: 4px 2px; border: 1px solid #555; cursor: pointer; flex: 1; text-align: center; background: #eee; transition: all 0.2s; }
+        .pos-btn.selected { background-color: #333; color: white; }
+        .admin-table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 0.9rem; }
+        .admin-table th, .admin-table td { border: 2px solid #555; padding: 8px; text-align: left; }
+        .admin-table th { background-color: #ddd; }
+        .auth-input { width: 100%; padding: 8px 12px; border: 2px solid #666; background-color: white; font-family: 'Patrick Hand', cursive; font-size: 1.1rem; }
+        .auth-input:focus { outline: none; border-color: #000; background-color: #fffef0; }
+        .auth-input-pass { padding-right: 40px; } 
+        .mode-card { border: 3px solid #444; padding: 20px; border-radius: 10px; cursor: pointer; transition: transform 0.2s; background: #fff; position: relative; overflow: hidden; }
+        .mode-card:hover { transform: scale(1.03) rotate(1deg); border-color: #000; background: #fffdf0; }
+        .mode-icon { font-size: 3rem; margin-bottom: 10px; display: block; }
+        .friend-item { display: flex; justify-content: space-between; align-items: center; padding: 8px; border-bottom: 1px dashed #999; }
+        .friend-status { width: 10px; height: 10px; border-radius: 50%; display: inline-block; margin-right: 5px; }
+        .toggle-password-btn { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); cursor: pointer; background: none; border: none; font-size: 1.2rem; color: #555; }
+        .toggle-password-btn:hover { color: #000; }
+        .team-selector { width: 100%; padding: 5px; border: 2px dashed #666; background: #fff; font-family: 'Patrick Hand', cursive; font-size: 1.1rem; margin-bottom: 10px; cursor: pointer; }
+        .lang-btn { position: fixed; top: 10px; left: 10px; z-index: 100; background: white; border: 2px solid #333; padding: 5px 10px; border-radius: 255px 15px 225px 15px / 15px 225px 15px 255px; cursor: pointer; font-weight: bold; box-shadow: 2px 2px 0 #333; }
+        .lang-btn:active { transform: translate(1px, 1px); box-shadow: 1px 1px 0 #333; }
+
+        .modal-overlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.5); z-index: 200;
+            display: flex; justify-content: center; align-items: center;
+            backdrop-filter: blur(3px);
+        }
+        .modal-card {
+            background: #fdfbf7; border: 4px solid #333; padding: 30px;
+            max-width: 600px; width: 90%; text-align: center;
+            transform: rotate(-1deg); box-shadow: 10px 10px 0px #333;
+            border-radius: 255px 15px 225px 15px / 15px 225px 15px 255px;
+            position: relative;
+        }
+        .info-btn {
+            width: 35px; height: 35px; border-radius: 50%;
+            background: white; border: 2px solid #333;
+            font-weight: bold; font-size: 1.2rem; cursor: pointer;
+            display: flex; align-items: center; justify-content: center;
+            box-shadow: 2px 2px 0 #333;
+        }
+        .info-btn:hover { background: #f0f0f0; transform: scale(1.05); }
+    </style>
+</head>
+<body class="h-screen w-screen flex flex-col items-center justify-center lg:p-4 gap-4 overflow-hidden">
+
+    <button onclick="toggleLanguage()" class="lang-btn">🇹🇷 TR | 🇬🇧 EN</button>
+
+    <div id="story-modal" class="modal-overlay hidden">
+        <div class="modal-card">
+            <div class="tape absolute -top-4 left-1/2 transform -translate-x-1/2 w-32 h-8 z-10"></div>
+            <h2 class="text-3xl font-bold text-blue-900 mb-4 underline decoration-wavy decoration-gray-400" data-lang="storyTitle">Oyunun Hikayesi</h2>
+            <div class="text-lg text-gray-800 leading-relaxed mb-6 text-left h-64 overflow-y-auto">
+                <p class="mb-2" data-lang="storyP1">Oyunun hikayesi, 2 arkadaşın lise zamanında küçük bir defter kağıdına çizilmiş bir kale ve kalenin etrafına yazılmış sayılarla başlamıştı.</p>
+                <p class="mb-2" data-lang="storyP2">Efsane futbolcularla futbola olan hayranlıkları, kağıda ev ve deplasman şeklinde ilk 11 oluşturmakla başladı. Önce oyuncu havuzundan kendilerine göre kurdukları ilk 11'le maça başlıyorlardı.</p>
+                <p class="mb-2" data-lang="storyP3">Saatin kronometresiyle önce futbolcu seçip, daha sonra durdur-başlat metodu ile belirledikleri vuruş stiliyle; kalede olan sayılardan kronometrede çıkan sayıya göre skor tabelasını bir kurşun kalem ve silgi ile güncelliyorlardı.</p>
+                <p data-lang="storyP4">2009 yılında başladıkları bu kağıt ve saat futbolunu, şimdi dijital haliyle oyun dünyasına getirdiler.</p>
+            </div>
+            <button onclick="closeModal('story-modal')" class="handwritten-btn px-6 py-2 bg-green-100 hover:bg-green-200 text-xl" data-lang="closeStoryBtn">Tamam, Anladım</button>
+        </div>
+    </div>
+
+    <div id="info-modal" class="modal-overlay hidden">
+        <div class="modal-card">
+            <div class="tape absolute -top-4 left-1/2 transform -translate-x-1/2 w-32 h-8 z-10"></div>
+            <h2 class="text-3xl font-bold text-blue-900 mb-4 underline decoration-wavy decoration-gray-400" data-lang="infoTitle">Oyun Nasıl Oynanır?</h2>
+            <div class="text-lg text-gray-800 leading-relaxed mb-6 text-left">
+                <p data-lang="infoText">
+                    Oyunun methodu durdur başlat şeklindedir. İlk başlatta kronometre hangi sayıda durursa futbolcuyu seçer tekrar durdur başlat ile ne stil ile vuruyor veya ofsayt mı ıska mı olacağı belirlenir daha sonra son durdur başlat ile kale de hedef olan sayıya göre golmü değil mi belirlenir.
+                </p>
+            </div>
+            <button onclick="closeModal('info-modal')" class="handwritten-btn px-6 py-2 bg-yellow-100 hover:bg-yellow-200 text-xl" data-lang="closeStoryBtn">Tamam</button>
+        </div>
+    </div>
+
+    <div id="auth-container" class="w-screen h-screen flex items-center justify-center p-4 z-50 fixed inset-0 bg-[#e3dac9] bg-image">
+        
+        <div class="absolute bottom-6 left-6 z-50 text-gray-800 -rotate-3 opacity-90 pointer-events-none drop-shadow-md flex flex-col items-start hidden lg:flex">
+            <div class="text-xl font-bold border-b-2 border-gray-600 pb-1">Created by Serhan ÜNAL</div>
+            <div class="text-lg font-bold mt-1" data-lang="rights">© Tüm Hakları Saklıdır.</div>
+        </div>
+
+        <div class="bg-[#fdfbf7] p-8 paper-shadow transform rotate-1 max-w-sm md:max-w-3xl w-full grid-paper relative min-h-[450px] flex flex-col justify-center rounded-lg border-2 border-gray-300">
+            <div class="tape absolute -top-3 left-1/2 transform -translate-x-1/2 w-32 h-8 z-30 -rotate-2"></div>
+            
+            <div id="login-view">
+                <h2 class="text-3xl font-bold text-center mb-6 underline decoration-wavy decoration-gray-400" data-lang="loginTitle">Giriş Yap</h2>
+                <form onsubmit="handleLogin(event)">
+                    <div class="mb-4"><label class="block text-gray-700 font-bold mb-1" data-lang="usernameLabel">Kullanıcı Adı:</label><input type="text" id="usernameLogin" class="auth-input" required></div>
+                    <div class="mb-2 relative"><label class="block text-gray-700 font-bold mb-1" data-lang="passwordLabel">Şifre:</label><div class="relative w-full"><input type="password" id="passwordLogin" class="auth-input auth-input-pass" required><button type="button" class="toggle-password-btn" onclick="togglePasswordVisibility('passwordLogin', this)">👁️</button></div></div>
+                    <div class="mb-6 text-right"><a href="#" onclick="showView('forgot-password')" class="text-sm text-gray-500 hover:text-blue-700 hover:underline" data-lang="forgotPassLink">Şifremi Unuttum?</a></div>
+                    <button type="submit" class="handwritten-btn w-full px-4 py-2 text-xl bg-green-100 hover:bg-green-200" data-lang="loginBtn">GİRİŞ YAP</button>
+                    <p class="mt-4 text-center text-sm"><span data-lang="noAccount">Hesabın yok mu?</span> <a href="#" onclick="showView('register')" class="font-bold text-blue-700 hover:underline" data-lang="registerLink">Kayıt Ol</a></p>
+                </form>
+            </div>
+            
+            <div id="register-view" class="hidden">
+                <h2 class="text-3xl font-bold text-center mb-6 underline decoration-wavy decoration-gray-400" data-lang="registerTitle">Kayıt Ol</h2>
+                <form onsubmit="handleRegister(event)">
+                    <div class="mb-4"><label class="block text-gray-700 font-bold mb-1" data-lang="usernameLabel">Kullanıcı Adı:</label><input type="text" id="usernameRegister" class="auth-input" required></div>
+                    <div class="mb-4 relative"><label class="block text-gray-700 font-bold mb-1" data-lang="passwordLabel">Şifre:</label><div class="relative w-full"><input type="password" id="passwordRegister" class="auth-input auth-input-pass" required><button type="button" class="toggle-password-btn" onclick="togglePasswordVisibility('passwordRegister', this)">👁️</button></div></div>
+                    <div class="mb-6"><label class="block text-gray-700 font-bold mb-1">E-posta:</label><input type="email" id="emailRegister" class="auth-input" required></div>
+                    <button type="submit" class="handwritten-btn w-full px-4 py-2 text-xl bg-blue-100 hover:bg-blue-200" data-lang="createAccountBtn">HESAP OLUŞTUR</button>
+                    <p class="mt-4 text-center text-sm"><span data-lang="haveAccount">Zaten hesabın var mı?</span> <a href="#" onclick="showView('login')" class="font-bold text-blue-700 hover:underline" data-lang="loginLink">Giriş Yap</a></p>
+                </form>
+            </div>
+
+            <div id="forgot-password-view" class="hidden">
+                <h2 class="text-3xl font-bold text-center mb-6 underline decoration-wavy decoration-gray-400" data-lang="resetPassTitle">Şifre Sıfırla</h2>
+                <form onsubmit="handleForgotPassword(event)">
+                    <div class="mb-4"><label class="block text-gray-700 font-bold mb-1" data-lang="usernameLabel">Kullanıcı Adı:</label><input type="text" id="forgotUsername" class="auth-input" required></div>
+                    <div class="mb-4"><label class="block text-gray-700 font-bold mb-1">E-posta:</label><input type="email" id="forgotEmail" class="auth-input" required></div>
+                    <div class="mb-6 relative"><label class="block text-gray-700 font-bold mb-1" data-lang="newPassLabel">Yeni Şifre:</label><div class="relative w-full"><input type="password" id="newPassword" class="auth-input auth-input-pass" required><button type="button" class="toggle-password-btn" onclick="togglePasswordVisibility('newPassword', this)">👁️</button></div></div>
+                    <button type="submit" class="handwritten-btn w-full px-4 py-2 text-xl bg-yellow-100 hover:bg-yellow-200" data-lang="resetBtn">ŞİFREYİ GÜNCELLE</button>
+                    <p class="mt-4 text-center text-sm"><a href="#" onclick="showView('login')" class="font-bold text-blue-700 hover:underline" data-lang="backToLogin">Giriş Yap'a Dön</a></p>
+                </form>
+            </div>
+
+            <div id="admin-view" class="hidden h-full flex flex-col">
+                <div class="flex justify-between items-center mb-4 border-b-2 border-gray-600 pb-2"><h2 class="text-2xl font-bold text-red-800" data-lang="adminTitle">Yönetici Paneli</h2><button onclick="logout()" class="text-sm underline text-gray-600 hover:text-red-600 font-bold" data-lang="logoutBtn">Çıkış Yap</button></div>
+                <div class="flex-1 overflow-y-auto max-h-[300px]"><table class="admin-table"><thead><tr><th>ID</th><th data-lang="userTh">Kullanıcı</th><th>Email</th><th data-lang="passTh">Şifre</th><th data-lang="actionTh">İşlem</th></tr></thead><tbody id="userTableBody"></tbody></table><p id="noUsersMsg" class="text-center text-gray-500 italic mt-4 hidden" data-lang="noUserMsg">Kullanıcı yok.</p></div>
+            </div>
+
+            <div id="mode-selection-view" class="hidden text-center h-full flex flex-col justify-center relative">
+                <div class="absolute top-5 left-4 font-bold text-gray-800 text-lg">👤 <span id="currentUserDisplay"></span></div>
+                
+                <div class="absolute top-4 right-4 flex gap-2">
+                    <button onclick="openModal('story-modal')" class="text-xs md:text-sm text-gray-600 border border-gray-400 px-2 py-1 rounded hover:bg-white hover:border-gray-800 transition">📜 <span data-lang="storyBtn">Hikaye</span></button>
+                    <button onclick="openModal('info-modal')" class="info-btn">❓</button>
+                </div>
+
+                <h2 class="text-3xl font-bold mb-6 text-gray-800" data-lang="selectModeTitle">Oyun Modunu Seç</h2>
+                <div class="flex flex-col md:flex-row gap-4 justify-center">
+                    <div onclick="selectGameMode('local')" class="mode-card flex-1"><span class="mode-icon">🖥️</span><h3 class="text-xl font-bold" data-lang="localMode">Aynı Bilgisayar</h3></div>
+                    <div onclick="selectGameMode('cpu')" class="mode-card flex-1 border-purple-400 bg-purple-50"><span class="mode-icon">🤖</span><h3 class="text-xl font-bold text-purple-900" data-lang="cpuMode">CPU'ya Karşı</h3></div>
+                    <div onclick="selectGameMode('online')" class="mode-card flex-1 border-blue-400 bg-blue-50"><span class="mode-icon">🌐</span><h3 class="text-xl font-bold text-blue-900" data-lang="onlineMode">Online Lobi</h3></div>
+                </div>
+                <button onclick="showView('friends')" class="handwritten-btn mt-6 px-6 py-2 bg-pink-100 hover:bg-pink-200 w-full md:w-auto self-center" data-lang="friendListBtn">👥 Arkadaş Listesi & Ekle</button>
+                <div class="mt-6"><button onclick="logout()" class="text-red-600 font-bold underline hover:text-red-800" data-lang="logoutBtn">Oturumu Kapat</button></div>
+            </div>
+
+            <div id="friends-view" class="hidden h-full flex flex-col">
+                <button onclick="showView('mode')" class="absolute top-4 left-4 text-gray-500 hover:text-black font-bold">← <span data-lang="backBtn">Geri</span></button>
+                <h2 class="text-2xl font-bold text-center mb-4 text-pink-800 underline decoration-wavy" data-lang="socialArea">Sosyal Alan</h2>
+                <div class="flex flex-col md:flex-row gap-4 h-full overflow-hidden">
+                    <div class="flex-1 border-r-2 border-dashed border-gray-400 pr-2 overflow-y-auto"><h3 class="font-bold mb-2 text-gray-700" data-lang="yourFriends">Arkadaşların</h3><div id="myFriendList" class="text-sm"></div></div>
+                    <div class="flex-1 pl-2 overflow-y-auto">
+                        <div class="mb-4 pb-4 border-b border-gray-300"><h3 class="font-bold mb-2 text-gray-700" data-lang="addFriend">Arkadaş Ekle</h3><div class="flex gap-2"><input type="text" id="friendUsernameInput" class="auth-input text-sm"><button onclick="sendFriendRequest()" class="handwritten-btn px-2 bg-green-100 text-sm">+</button></div></div>
+                        <h3 class="font-bold mb-2 text-gray-700" data-lang="incomingReq">Gelen İstekler 📩</h3><div id="incomingRequestsList" class="text-sm"></div>
+                    </div>
+                </div>
+            </div>
+
+            <div id="online-lobby-view" class="hidden text-center">
+                <button onclick="cancelLobby()" class="absolute top-4 left-4 text-gray-500 hover:text-black">← <span data-lang="backBtn">Geri</span></button>
+                <h2 class="text-2xl font-bold mb-4 text-blue-900" data-lang="onlineLobby">Online Lobi</h2>
+                <div id="lobby-initial" class="space-y-4"><button onclick="createRoom()" class="handwritten-btn w-full py-3 bg-yellow-100 hover:bg-yellow-200 text-lg" data-lang="createRoomBtn">ODA KUR (Ev Sahibi)</button><div class="flex items-center gap-2"><div class="h-px bg-gray-400 flex-1"></div> <span class="text-gray-500 text-sm" data-lang="or">VEYA</span> <div class="h-px bg-gray-400 flex-1"></div></div><div class="flex gap-2"><input type="text" id="roomCodeInput" placeholder="CODE" class="auth-input text-center uppercase" maxlength="6"><button onclick="joinRoom()" class="handwritten-btn px-4 bg-gray-200 hover:bg-gray-300" data-lang="joinBtn">KATIL</button></div></div>
+                <div id="lobby-waiting" class="hidden mt-6"><div class="animate-pulse mb-4 text-4xl">📡</div><p class="text-lg font-bold mb-2" data-lang="roomCodeLabel">Oda Kodu:</p><div id="displayRoomCode" class="text-3xl font-mono bg-white border-2 border-dashed border-gray-500 p-2 inline-block mb-4 tracking-widest bg-yellow-50">------</div><p class="text-gray-600 italic" data-lang="waitingOpponent">Rakip bekleniyor...</p><button onclick="cancelLobby()" class="mt-4 text-red-500 underline text-sm" data-lang="cancelBtn">İptal Et</button></div>
+            </div>
+            <p id="auth-message" class="text-center mt-4 text-lg font-bold hidden"></p>
+        </div>
+    </div>
+
+    <div id="game-container" class="hidden h-full w-full flex flex-col lg:flex-row items-center justify-center p-2 gap-2 lg:p-4 lg:gap-4 min-h-screen overflow-y-auto lg:overflow-hidden relative">
+        
+        <div id="mobile-game-header" class="fixed top-0 left-0 right-0 z-40 bg-[#fdfbf7] p-2 border-b-4 border-gray-400 lg:hidden flex justify-between items-center shadow-lg">
+            <div class="flex items-center gap-1">
+                <div class="flex gap-1 justify-center items-center"><div id="homeTeamLogo" class="team-logo home-logo">CHE</div><div class="text-center"><span id="scoreHome" class="font-bold text-xl text-blue-800 leading-none">0</span></div><div class="text-center pt-1 text-gray-500 text-xl leading-none">-</div><div class="text-center"><span id="scoreAway" class="font-bold text-xl text-gray-800 leading-none">0</span></div><div id="awayTeamLogo" class="team-logo away-logo">BAR</div></div>
+                <div id="timerDisplay" class="timer-display font-bold text-xl text-gray-700 leading-tight border-l pl-2 ml-2 border-gray-300">00:00</div>
+            </div>
+            <div class="flex items-center gap-1">
+                <div class="roulette-display roulette-box w-10 h-10 text-xl font-bold text-gray-800 shadow-md">--</div>
+                <button class="action-btn handwritten-btn px-3 py-1 text-sm bg-yellow-100 hover:bg-yellow-200" onclick="handleAction()" data-lang="startBtn">BAŞLAT</button>
+                <button class="pause-resume-btn handwritten-btn px-2 py-1 text-sm bg-gray-300 hover:bg-gray-400 hidden" disabled onclick="togglePauseResume()" data-lang="pauseBtn">DURDUR</button>
+            </div>
+        </div>
+        
+        <div class="absolute top-2 right-2 lg:top-4 lg:right-4 z-50 flex gap-2">
+            <button onclick="openModal('info-modal')" class="info-btn bg-blue-50 text-blue-800">❓</button>
+            <button onclick="exitGameToModeSelect()" class="handwritten-btn px-3 py-1 text-xs bg-blue-50 text-blue-800 hover:bg-blue-100 transform rotate-2" data-lang="backMenuBtn">GERİ (MENÜ) ↩️</button>
+        </div>
+
+        <div class="fixed bottom-8 left-10 z-50 text-gray-800 -rotate-3 opacity-90 pointer-events-none drop-shadow-md flex flex-col items-start hidden lg:flex">
+            <div class="text-xl font-bold border-b-2 border-gray-600 pb-1">Created by Serhan ÜNAL</div>
+            <div class="text-[18px] font-bold mt-1" data-lang="rights">© Tüm Hakları Saklıdır.</div>
+        </div>
+        
+        <div class="relative flex-1 h-full flex flex-col items-center justify-center w-full max-w-2xl mt-14 lg:mt-0">
+            <div id="desktop-score-board" class="absolute top-4 left-4 z-20 text-2xl text-gray-800 transform -rotate-2 pointer-events-none bg-white/60 p-2 rounded-lg border border-dashed border-gray-400 hidden lg:flex flex-col gap-1 pointer-events-auto shadow-sm">
+                <div class="flex gap-3 justify-center items-center px-1"><div id="homeTeamLogo" class="team-logo home-logo">CHE</div><div class="text-center"><span class="block text-sm font-bold" id="homeTeamNameDisplay">CHE</span><span id="scoreHome" class="font-bold text-4xl text-blue-800 leading-none">0</span></div><div class="text-center pt-1 text-gray-500 text-2xl">-</div><div class="text-center"><span class="block text-sm font-bold" id="awayTeamNameDisplay">BAR</span><span id="scoreAway" class="font-bold text-4xl text-gray-800 leading-none">0</span></div><div id="awayTeamLogo" class="team-logo away-logo">BAR</div></div>
+                <div id="timerDisplay" class="timer-display text-center font-bold text-2xl border-t border-gray-400 pt-1 mt-1 text-gray-700 leading-tight">00:00</div>
+                <div class="flex items-center justify-center gap-2 mt-1 pt-1 border-t border-gray-800 leading-tight"><span class="text-[10px] text-gray-800 font-bold" data-lang="matchDuration">Süre: 1 Dk.</span></div>
+            </div>
+            <div id="desktop-action-bar" class="absolute top-0 right-4 z-20 hidden lg:flex flex-col items-center">
+                <div class="roulette-display roulette-box w-24 h-24 text-5xl font-bold text-gray-800 mb-2 shadow-lg">--</div>
+                <button class="action-btn handwritten-btn px-6 py-2 text-xl bg-yellow-100 hover:bg-yellow-200 w-32" onclick="handleAction()" data-lang="startBtn">BAŞLAT</button>
+                <div id="matchControl" class="mt-2 flex flex-col gap-2"><button class="pause-resume-btn handwritten-btn px-4 py-1 text-base bg-gray-300 hover:bg-gray-400 w-32 hidden" disabled onclick="togglePauseResume()" data-lang="pauseBtn">DURDUR</button></div>
+                <div id="statusText" class="mt-2 text-lg font-bold text-center bg-white/80 px-2 rounded transform -rotate-1 max-w-[200px]" data-lang="gameStarting">Maç Başlıyor...</div>
+                <div class="flex gap-1 mt-1">
+                    <span id="onlineStatusBadge" class="hidden bg-green-500 text-white text-[10px] px-1 rounded shadow-sm">ONLINE</span>
+                    <span id="botStatusBadge" class="hidden bg-purple-500 text-white text-[10px] px-1 rounded shadow-sm">CPU</span>
+                </div>
+                <button id="resetBtn" onclick="resetGame()" class="hidden handwritten-btn mt-2 px-4 py-1 bg-blue-100 hover:bg-blue-200 text-sm" data-lang="newGameBtn">YENİ MAÇ</button>
+            </div>
+            <div class="fixed top-14 left-10 z-15 hidden md:block"><div id="goalLog" class="bg-[#fdfbf7] p-3 paper-shadow transform rotate-3 max-w-[220px] border-2 border-gray-400 border-dashed"><h4 class="text-lg font-bold text-center border-b-2 border-gray-700 mb-1 pb-0.5 transform -rotate-1" data-lang="goalLogTitle"> GOL KAYDI ⚽</h4><div id="goalList" class="text-sm space-y-1 max-h-40 overflow-y-auto pr-1"><p class="text-gray-500 text-xs italic text-center" data-lang="noGoals">Henüz gol yok.</p></div></div></div>
+            <div class="relative bg-[#fdfbf7] p-4 shadow-xl paper-shadow w-full aspect-[4/5] md:aspect-[1/1] flex flex-col items-center justify-center transform rotate-1">
+                <div class="tape absolute -top-4 left-1/3 w-24 h-8 z-10"></div><div class="tape absolute -bottom-4 right-1/3 w-24 h-8 z-10 transform rotate-3"></div><div class="tape absolute top-1/3 -left-4 w-8 h-24 z-10 transform rotate-45"></div><div class="tape absolute bottom-1/3 -right-4 w-8 h-24 z-10 transform -rotate-12"></div>
+                <canvas id="gameCanvas" class="w-full h-full"></canvas>
+                <div id="message" class="absolute bottom-20 text-4xl font-bold text-gray-800 opacity-0 transition-opacity duration-500 pointer-events-none transform -rotate-6 bg-white/90 px-4 py-1 border-2 border-black rounded-lg">GOL!</div>
+                <div id="matchInfo" class="absolute bottom-4 right-4 z-20 text-xs text-gray-800 transform rotate-3 pointer-events-none bg-white/70 p-2 rounded-lg border border-dashed border-gray-400"></div>
+            </div>
+        </div>
+        <div class="relative w-full lg:w-1/3 h-auto lg:h-[90%] grid-paper paper-shadow p-4 lg:p-6 transform -rotate-1 flex flex-col z-20">
+            <div class="tape absolute -top-3 left-1/2 transform -translate-x-1/2 w-32 h-8 z-30"></div>
+            <h2 class="text-3xl font-bold text-center mb-2 underline decoration-wavy decoration-gray-400" data-lang="squadTitle">Kadro Defteri</h2>
+            <div class="mb-2"><select id="teamSelector" onchange="changeTeam(this.value)" class="team-selector"></select></div>
+            <div class="flex justify-center gap-4 mb-2"><button id="btnHome" onclick="selectSide('home')" class="handwritten-btn active px-4 py-1" data-lang="homeBtn">Ev Sahibi</button><button id="btnAway" onclick="selectSide('away')" class="handwritten-btn px-4 py-1" data-lang="awayBtn">Deplasman</button></div>
+            <div class="flex justify-center gap-2 mb-2 border-b border-dashed border-gray-400 pb-2"><button onclick="saveSquad()" class="handwritten-btn px-3 py-1 text-xs bg-green-100 hover:bg-green-200" data-lang="saveSquadBtn">💾 Kadroyu Kaydet</button><button onclick="loadSquad()" class="handwritten-btn px-3 py-1 text-xs bg-blue-100 hover:bg-blue-200" data-lang="loadSquadBtn">📂 Yükle</button></div>
+            <div class="flex-1 overflow-hidden flex flex-col">
+                <div class="flex justify-between items-end border-b-2 border-gray-800 mb-1"><h3 class="text-lg font-bold text-blue-800"><span data-lang="lineupTitle">İlk 11</span> (<span id="squadCount">0</span>/11)</h3></div>
+                <div id="squadList" class="flex-1 overflow-y-auto mb-2 pr-2 min-h-[100px]"><p class="text-gray-600 text-center mt-4 italic" data-lang="selectPlayersMsg">Oyuncuları buradan seç...</p></div>
+                <div class="border-2 border-gray-800 p-1 mb-1 transform rotate-1 bg-yellow-50/50"><h3 class="text-s font-bold text-gray-800 border-b border-gray-600 mb-0.5" data-lang="managerTitle">Teknik Direktör:</h3><div id="managerDisplay" class="text-base font-bold text-center text-gray-600 cursor-pointer hover:text-gray-800 leading-tight" onclick="removeManager()">Seçilmedi</div><div class="text-[9px] text-center text-gray-400" data-lang="clickToRemove">(Kaldırmak için isme tıkla)</div></div>
+                <div id="poolContainer">
+                    <div class="flex justify-between items-center mb-1 mt-1"><h3 class="text-lg font-bold text-blue-800 mr-2" data-lang="poolTitle">Havuz</h3><div class="flex flex-1 gap-0"><button class="pos-btn selected" onclick="setPoolType('gk')">KL</button><button class="pos-btn" onclick="setPoolType('def')">DF</button><button class="pos-btn" onclick="setPoolType('mid')">OS</button><button class="pos-btn" onclick="setPoolType('fwd')">FV</button><button class="pos-btn" onclick="setPoolType('mgr')">TD</button></div></div>
+                    <div id="poolList" class="flex-1 overflow-y-auto pr-2 h-40"></div>
+                </div>
+                <div id="opponentViewMsg" class="hidden flex-1 flex items-center justify-center text-center text-gray-500 italic p-4 border-2 border-gray-300 border-dashed bg-gray-50">
+                    <p>Rakip kadrosunu görüntülüyorsunuz.<br>Düzenleme yapılamaz.</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        function togglePasswordVisibility(inputId, btn) {
+            const input = document.getElementById(inputId);
+            if(input.type === 'password') { input.type = 'text'; btn.innerText = '👁️'; } 
+            else { input.type = 'password'; btn.innerText = '🙈'; }
+        }
+
+        const TRANSLATIONS = {
+            tr: {
+                loginTitle: "Menajer Girişi", usernameLabel: "Menajer Adı:", passwordLabel: "Şifre:", loginBtn: "GİRİŞ YAP", noAccount: "Lisansın yok mu?", registerLink: "Hemen kayıt ol",
+                registerTitle: "Kulüp Kayıt Formu", createAccountBtn: "HESAP OLUŞTUR", haveAccount: "Zaten bir takımın var mı?", loginLink: "Giriş Yap",
+                resetPassTitle: "Şifre Sıfırla", newPassLabel: "Yeni Şifre:", resetBtn: "ŞİFREYİ GÜNCELLE", backToLogin: "Giriş Yap'a Dön", forgotPassLink: "Şifremi Unuttum?",
+                adminTitle: "Yönetici Paneli", logoutBtn: "Çıkış Yap", userTh: "Kullanıcı", passTh: "Şifre", actionTh: "İşlem", noUserMsg: "Kullanıcı yok.",
+                selectModeTitle: "Oyun Modunu Seç", localMode: "Aynı Bilgisayar", cpuMode: "CPU'ya Karşı", onlineMode: "Online Lobi", friendListBtn: "👥 Arkadaş Listesi & Ekle",
+                backBtn: "Geri", socialArea: "Sosyal Alan", yourFriends: "Arkadaşların", addFriend: "Arkadaş Ekle", incomingReq: "Gelen İstekler 📩",
+                onlineLobby: "Online Lobi", createRoomBtn: "ODA KUR (Ev Sahibi)", or: "VEYA", joinBtn: "KATIL", roomCodeLabel: "Oda Kodu:", waitingOpponent: "Rakip bekleniyor...", cancelBtn: "İptal Et",
+                startBtn: "BAŞLAT", pauseBtn: "DURDUR", resumeBtn: "DEVAM ET", backMenuBtn: "GERİ (MENÜ) ↩️", rights: "© Tüm Hakları Saklıdır.",
+                matchDuration: "Süre: 1 Dk.", gameStarting: "Maç Başlıyor...", newGameBtn: "YENİ MAÇ", goalLogTitle: " GOL KAYDI ⚽", noGoals: "Henüz gol yok.",
+                squadTitle: "Kadro Defteri", homeBtn: "Ev Sahibi", awayBtn: "Deplasman", saveSquadBtn: "💾 Kadroyu Kaydet", loadSquadBtn: "📂 Yükle",
+                lineupTitle: "İlk 11", selectPlayersMsg: "Oyuncuları buradan seç...", managerTitle: "Teknik Direktör:", clickToRemove: "(Kaldırmak için isme tıkla)", poolTitle: "Havuz",
+                gameFinished: "MAÇ BİTTİ!", gamePaused: "MAÇ DURAKLATILDI", turnYou: "Sıra sende, ", turnOpponent: "Rakip bekleniyor...", hostWaiting: "Host'un maçı başlatması bekleniyor...", turnBot: "Sıra Bot'ta...",
+                squadFull: "Kadro Dolu!", goal: "GOL!", save: "KURTARDI!", post: "DİREK!", out: "OUT!", offside: "OFSAYT!", miss: "VURAMADI!", penaltyGoal: "GOL (PENALTY)!", penaltySave: "PENALTY SAVED!", freeKickPost: "DİREK (Serbest Vuruş)!", captainGoal: "KAPTAN GOL!",
+                chooseShot: "VURUŞ SEÇ", decidingShot: "Vuruş Stili Belirleniyor...", goalKeeper: "Top kaleye gidiyor...", connecting: "Bağlanılıyor...", connectionError: "Sunucuya bağlanılamadı.",
+                roomError: "Böyle bir oda bulunamadı.", alertPassChanged: "Şifre başarıyla değiştirildi. Giriş yapabilirsiniz.", alertUserNotFound: "Kullanıcı adı veya E-posta hatalı.",
+                removeConfirm: "arkadaşı silmek istediğine emin misin?", removedMsg: "arkadaşlardan çıkarıldı.",
+                storyTitle: "Oyunun Hikayesi", storyBtn: "Hikaye", closeStoryBtn: "Tamam, Anladım",
+                storyP1: "Oyunun hikayesi, 2 arkadaşın lise zamanında küçük bir defter kağıdına çizilmiş bir kale ve kalenin etrafına yazılmış sayılarla başlamıştı.",
+                storyP2: "Efsane futbolcularla futbola olan hayranlıkları, kağıda ev ve deplasman şeklinde ilk 11 oluşturmakla başladı. Önce oyuncu havuzundan kendilerine göre kurdukları ilk 11'le maça başlıyorlardı.",
+                storyP3: "Saatin kronometresiyle önce futbolcu seçip, daha sonra durdur-başlat metodu ile belirledikleri vuruş stiliyle; kalede olan sayılardan kronometrede çıkan sayıya göre skor tabelasını bir kurşun kalem ve silgi ile güncelliyorlardı.",
+                storyP4: "2009 yılında başladıkları bu kağıt ve saat futbolunu, şimdi dijital haliyle oyun dünyasına getirdiler.",
+                infoTitle: "Oyun Nasıl Oynanır?", infoText: "Oyunun methodu durdur başlat şeklindedir. İlk başlatta kronometre hangi sayıda durursa futbolcuyu seçer tekrar durdur başlat ile ne stil ile vuruyor veya ofsayt mı ıska mı olacağı belirlenir daha sonra son durdur başlat ile kale de hedef olan sayıya göre golmü değil mi belirlenir.",
+                keeperKick: "Kaleci Topu Dikti! 🦵", keeperPass: "Kaleci Pas Verdi! 👟", playerSelectAgain: "Topu kim alacak?"
+            },
+            en: {
+                loginTitle: "Login", usernameLabel: "Username:", passwordLabel: "Password:", loginBtn: "LOGIN", noAccount: "No account?", registerLink: "Register",
+                registerTitle: "Register", createAccountBtn: "CREATE ACCOUNT", haveAccount: "Have an account?", loginLink: "Login",
+                resetPassTitle: "Reset Password", newPassLabel: "New Password:", resetBtn: "UPDATE PASSWORD", backToLogin: "Back to Login", forgotPassLink: "Forgot Password?",
+                adminTitle: "Admin Panel", logoutBtn: "Logout", userTh: "User", passTh: "Password", actionTh: "Action", noUserMsg: "No users.",
+                selectModeTitle: "Select Game Mode", localMode: "Same Computer", cpuMode: "Vs CPU", onlineMode: "Online Lobby", friendListBtn: "👥 Friends & Add",
+                backBtn: "Back", socialArea: "Social Area", yourFriends: "Your Friends", addFriend: "Add Friend", incomingReq: "Requests 📩",
+                onlineLobby: "Online Lobby", createRoomBtn: "CREATE ROOM (Host)", or: "OR", joinBtn: "JOIN", roomCodeLabel: "Room Code:", waitingOpponent: "Waiting for opponent...", cancelBtn: "Cancel",
+                startBtn: "START", pauseBtn: "PAUSE", resumeBtn: "RESUME", backMenuBtn: "BACK (MENU) ↩️", rights: "© All Rights Reserved.",
+                matchDuration: "Time: 1 Min.", gameStarting: "Game Starting...", newGameBtn: "NEW MATCH", goalLogTitle: " GOAL LOG ⚽", noGoals: "No goals yet.",
+                squadTitle: "Squad Notebook", homeBtn: "Home", awayBtn: "Away", saveSquadBtn: "💾 Save Squad", loadSquadBtn: "📂 Load",
+                lineupTitle: "Lineup", selectPlayersMsg: "Select players from pool...", managerTitle: "Manager:", clickToRemove: "(Click name to remove)", poolTitle: "Pool",
+                gameFinished: "GAME OVER!", gamePaused: "GAME PAUSED", turnYou: "Your turn, ", turnOpponent: "Waiting for opponent...", hostWaiting: "Waiting for host to start...", turnBot: "Bot is playing...",
+                squadFull: "Squad Full!", goal: "GOAL!", save: "SAVED!", post: "POST!", out: "OUT!", offside: "OFFSIDE!", miss: "MISSED!", penaltyGoal: "GOAL (PENALTY)!", penaltySave: "PENALTY SAVED!", freeKickPost: "POST (Free Kick)!", captainGoal: "CAPTAIN GOAL!",
+                chooseShot: "CHOOSE SHOT", decidingShot: "Deciding Shot Style...", goalKeeper: "Ball going to goal...", connecting: "Connecting...", connectionError: "Connection failed.",
+                roomError: "Room not found.", alertPassChanged: "Password changed successfully. You can login.", alertUserNotFound: "Username or Email incorrect.",
+                removeConfirm: "Are you sure you want to remove", removedMsg: "removed from friends.",
+                storyTitle: "Story of the Game", storyBtn: "Story", closeStoryBtn: "Okay, Got it",
+                storyP1: "The story of the game started with a goal drawn on a small notebook paper by 2 friends in high school and numbers written around the goal.",
+                storyP2: "Their admiration for football with legendary players started with creating starting 11s as home and away on paper. First, they would start the match with the starting 11 they established according to themselves from the player pool.",
+                storyP3: "They selected the football player with the stopwatch of the watch first, then with the shooting style they determined with the stop-start method; they updated the scoreboard with a pencil and eraser according to the number on the chronometer from the numbers in the goal.",
+                storyP4: "They brought this paper and watch football they started in 2009 to the gaming world in digital form now.",
+                infoTitle: "How to Play?", infoText: "The game method is stop-start. In the first start, whichever number the chronometer stops at selects the football player. With the second stop-start, the shooting style is determined (or if it's offside/miss). Then, with the final stop-start, it is determined whether it is a goal or not based on the target number in the goal.",
+                keeperKick: "Keeper Kicked! 🦵", keeperPass: "Keeper Passed! 👟", playerSelectAgain: "Who gets the ball?"
+            }
+        };
+
+        let currentLang = localStorage.getItem('gameLang') || 'tr';
+
+        function toggleLanguage() {
+            currentLang = currentLang === 'tr' ? 'en' : 'tr';
+            localStorage.setItem('gameLang', currentLang);
+            updateLanguage();
+        }
+
+        function updateLanguage() {
+            document.querySelectorAll('[data-lang]').forEach(el => {
+                const key = el.getAttribute('data-lang');
+                if(TRANSLATIONS[currentLang][key]) {
+                    if(el.tagName === 'INPUT') el.placeholder = TRANSLATIONS[currentLang][key];
+                    else el.innerText = TRANSLATIONS[currentLang][key];
+                }
+            });
+            const pauseBtnText = isMatchPaused ? 'resumeBtn' : 'pauseBtn';
+            document.querySelectorAll('.pause-resume-btn').forEach(b => b.innerText = TRANSLATIONS[currentLang][pauseBtnText]);
+            if(isMatchFinished) document.getElementById('statusText').innerText = TRANSLATIONS[currentLang].gameFinished;
+            else if(isMatchPaused) document.getElementById('statusText').innerText = TRANSLATIONS[currentLang].gamePaused;
+        }
+
+        const authContainer=document.getElementById('auth-container'), gameContainer=document.getElementById('game-container'), authMessage=document.getElementById('auth-message');
+        let currentUser=null; 
+        function getUsers(){const u=localStorage.getItem('gameUsers');return u?JSON.parse(u):[];}
+        function saveUser(u){const list=getUsers();list.push(u);localStorage.setItem('gameUsers',JSON.stringify(list));}
+        function updateUser(updatedUser){let list=getUsers();const idx=list.findIndex(u=>u.id===updatedUser.id);if(idx!==-1){list[idx]=updatedUser;localStorage.setItem('gameUsers',JSON.stringify(list));}}
+        function deleteUser(id){if(confirm("Silmek istediğine emin misiniz?")){let users=getUsers().filter(u=>u.id!==id);localStorage.setItem('gameUsers',JSON.stringify(users));renderUserTable();}}
+        if(getUsers().length===0)saveUser({id:1,username:'test',password:'123',email:'test@demo.com',friends:[],requests:[]});
+
+        const views={login:document.getElementById('login-view'),register:document.getElementById('register-view'),admin:document.getElementById('admin-view'),mode:document.getElementById('mode-selection-view'),lobby:document.getElementById('online-lobby-view'),friends:document.getElementById('friends-view'), forgot:document.getElementById('forgot-password-view')};
+        function showView(v){
+            Object.values(views).forEach(el=>el.classList.add('hidden'));
+            if(views[v]) views[v].classList.remove('hidden');
+            else if(v === 'forgot-password') document.getElementById('forgot-password-view').classList.remove('hidden');
+            authMessage.classList.add('hidden');authMessage.innerText='';
+            if(v==='admin')renderUserTable();
+            if(v==='mode'&&currentUser) {
+                document.getElementById('currentUserDisplay').innerText=currentUser.username;
+                if(!localStorage.getItem(`storySeen_${currentUser.username}`)) openModal('story-modal');
+            }
+            if(v==='friends'){renderFriendList();renderRequestList();}
+            if (v === 'mode' && currentUser) connectToServer();
+            
+            const activeSession = localStorage.getItem('activeUser');
+            if (!currentUser && activeSession && v === 'login') {
+                const sessionUser = JSON.parse(activeSession);
+                if (sessionUser.role === 'admin') { showView('admin'); return; }
+                const dbUser = getUsers().find(u => u.id === sessionUser.id);
+                if (dbUser) {
+                    currentUser = dbUser;
+                    if(!currentUser.friends) currentUser.friends=[];
+                    if(!currentUser.requests) currentUser.requests=[];
+                    showView('mode');
+                    return;
+                }
+            }
+            updateLanguage();
+        }
+        
+        function openModal(id) { document.getElementById(id).classList.remove('hidden'); }
+        function closeModal(id) {
+            document.getElementById(id).classList.add('hidden');
+            if(id === 'story-modal' && currentUser) localStorage.setItem(`storySeen_${currentUser.username}`, 'true');
+        }
+
+        function displayMsg(m,e=true){authMessage.innerText=m;authMessage.className=`text-center mt-4 text-lg font-bold ${e?'text-red-600':'text-green-600'}`;authMessage.classList.remove('hidden');}
+
+        function handleLogin(e){
+            e.preventDefault();const u=document.getElementById('usernameLogin').value.trim(),p=document.getElementById('passwordLogin').value.trim();
+            if(u==='admin'&&p==='admin123'){ localStorage.setItem('activeUser', JSON.stringify({role: 'admin'})); showView('admin'); return; }
+            const user=getUsers().find(x=>x.username===u&&x.password===p);
+            if(user){ if(!user.friends)user.friends=[];if(!user.requests)user.requests=[]; currentUser=user; localStorage.setItem('activeUser', JSON.stringify(user)); showView('mode'); }else displayMsg(TRANSLATIONS[currentLang].alertUserNotFound,true);
+        }
+        function handleRegister(e){e.preventDefault();const u=document.getElementById('usernameRegister').value.trim(),p=document.getElementById('passwordRegister').value.trim(),m=document.getElementById('emailRegister').value.trim();if(getUsers().some(x=>x.username===u)){displayMsg('Bu kullanıcı adı dolu.',true);return;}saveUser({id:getUsers().length+1,username:u,password:p,email:m,friends:[],requests:[]});displayMsg('Kayıt Başarılı!',false);setTimeout(()=>showView('login'),1500);}
+        function handleForgotPassword(e){
+            e.preventDefault(); const u = document.getElementById('forgotUsername').value.trim(); const em = document.getElementById('forgotEmail').value.trim(); const newPass = document.getElementById('newPassword').value.trim();
+            const user = getUsers().find(x => x.username === u && x.email === em);
+            if(user) { user.password = newPass; updateUser(user); displayMsg(TRANSLATIONS[currentLang].alertPassChanged, false); setTimeout(() => showView('login'), 1500); } else { displayMsg(TRANSLATIONS[currentLang].alertUserNotFound, true); }
+        }
+        function logout(){
+            if(confirm("Çıkış yapmak istediğine emin misin?")){
+                if (roomCode && socket) { socket.disconnect(); socket = null; roomCode = null; myOnlineRole = null; }
+                isMatchPaused = false; isMatchFinished = false; gameState = 'IDLE';
+                if(timerInterval) clearInterval(timerInterval); timerInterval = null;
+                localStorage.removeItem('activeUser'); 
+                gameContainer.classList.add('hidden'); authContainer.classList.remove('hidden'); currentUser=null;
+                showView('login'); document.getElementById('usernameLogin').value='';document.getElementById('passwordLogin').value='';
+                document.querySelectorAll('.pause-resume-btn').forEach(b => b.classList.add('hidden'));
+            }
+        }
+        function exitGameToModeSelect() {
+            if (confirm("Oyunu bitirip Ana Menüye dönmek istediğine emin misin?")) {
+                if (roomCode && socket) socket.emit('leave_room', roomCode);
+                isMatchPaused = false; isMatchFinished = false; gameState = 'IDLE';
+                if (timerInterval) clearInterval(timerInterval); timerInterval = null; 
+                gameContainer.classList.add('hidden'); myOnlineRole = null; roomCode = null; isBotMode = false;
+                authContainer.classList.remove('hidden'); showView('mode');
+                document.querySelectorAll('.pause-resume-btn').forEach(b => b.classList.add('hidden'));
+            }
+        }
+
+        function sendFriendRequest(){const t=document.getElementById('friendUsernameInput').value.trim();if(!t||t===currentUser.username)return;let users=getUsers();let tu=users.find(u=>u.username===t);if(!tu){displayMsg("Kullanıcı bulunamadı.",true);return;}if(!tu.requests)tu.requests=[];if(!tu.friends)tu.friends=[];if(tu.friends.includes(currentUser.username)||tu.requests.includes(currentUser.username))return;tu.requests.push(currentUser.username);updateUser(tu);document.getElementById('friendUsernameInput').value='';displayMsg("İstek gönderildi.",false);}
+        function acceptRequest(r){let users=getUsers();let me=users.find(u=>u.id===currentUser.id);let req=users.find(u=>u.username===r);if(me&&req){me.requests=me.requests.filter(x=>x!==r);me.friends.push(r);if(!req.friends)req.friends=[];req.friends.push(me.username);updateUser(me);updateUser(req);currentUser=me;renderFriendList();renderRequestList();}}
+        function rejectRequest(r){let users=getUsers();let me=users.find(u=>u.id===currentUser.id);if(me){me.requests=me.requests.filter(x=>x!==r);updateUser(me);currentUser=me;renderRequestList();}}
+        function renderFriendList(){const l=document.getElementById('myFriendList');l.innerHTML='';if(!currentUser.friends||currentUser.friends.length===0){l.innerHTML='<p class="text-gray-500 italic">Arkadaş yok.</p>';return;}currentUser.friends.forEach(f=>{l.innerHTML+=`<div class="friend-item"><div><span class="friend-status bg-green-500"></span><span class="font-bold">${f}</span></div><button onclick="removeFriend('${f}')" class="text-red-500 hover:text-red-700 text-xs font-bold border border-red-300 px-2 rounded">Sil</button></div>`;});}
+        function removeFriend(fName){ if(!confirm(TRANSLATIONS[currentLang].removeConfirm + " " + fName + "?")) return; let users = getUsers(); let meIdx = users.findIndex(u => u.id === currentUser.id); let friendIdx = users.findIndex(u => u.username === fName); if(meIdx !== -1) { users[meIdx].friends = users[meIdx].friends.filter(f => f !== fName); currentUser = users[meIdx]; } if(friendIdx !== -1) { users[friendIdx].friends = users[friendIdx].friends.filter(f => f !== currentUser.username); } localStorage.setItem('gameUsers', JSON.stringify(users)); renderFriendList(); displayMsg(fName + " " + TRANSLATIONS[currentLang].removedMsg, false); }
+        function renderRequestList(){const l=document.getElementById('incomingRequestsList');l.innerHTML='';if(!currentUser.requests||currentUser.requests.length===0){l.innerHTML='<p class="text-gray-500 italic">İstek yok.</p>';return;}currentUser.requests.forEach(r=>{l.innerHTML+=`<div class="friend-item"><span>${r}</span><div class="flex gap-1"><button onclick="acceptRequest('${r}')" class="bg-green-100 border border-green-400 px-2 rounded text-xs">✓</button><button onclick="rejectRequest('${r}')" class="bg-red-100 border border-red-400 px-2 rounded text-xs">✗</button></div></div>`;});}
+        function renderUserTable(){const t=document.getElementById('userTableBody');t.innerHTML='';const users=getUsers();if(users.length===0)document.getElementById('noUsersMsg').classList.remove('hidden');else{document.getElementById('noUsersMsg').classList.add('hidden');users.forEach(u=>{t.innerHTML+=`<tr><td>${u.id}</td><td class="font-bold text-blue-900">${u.username}</td><td>${u.email}</td><td class="text-red-600 font-mono">${u.password}</td><td class="text-center"><button onclick="deleteUser(${u.id})" class="text-red-600 font-bold border border-red-300 px-2 py-0.5 rounded bg-red-50">SİL 🗑️</button></td></tr>`;});}}
+
+        let myOnlineRole = null; let socket = null; let roomCode = null; let isBotMode = false; const SERVER_URL = "http://localhost:3000";
+        function connectToServer() { if (typeof io !== 'undefined' && !socket) { socket = io(SERVER_URL); socket.on('connect', () => { displayMsg(TRANSLATIONS[currentLang].connecting, false); }); socket.on('connect_error', () => { displayMsg(TRANSLATIONS[currentLang].connectionError, true); socket = null; }); socket.on('error', (message) => { displayMsg(`Hata: ${message}`, true); cancelLobby(); }); socket.on('room_created', (code, role) => { roomCode = code; myOnlineRole = role; document.getElementById('displayRoomCode').innerText = code; document.getElementById('lobby-initial').classList.add('hidden'); document.getElementById('lobby-waiting').classList.remove('hidden'); }); socket.on('room_joined', (code, role) => { roomCode = code; myOnlineRole = role; document.getElementById('lobby-initial').classList.add('hidden'); document.getElementById('lobby-waiting').classList.remove('hidden'); document.getElementById('displayRoomCode').innerText = code; document.getElementById('statusText').innerText = TRANSLATIONS[currentLang].waitingOpponent; }); socket.on('player_joined', (opponentName) => { displayMsg(`${opponentName} odaya katıldı.`, false); }); socket.on('start_game_online', () => { startGame(true); }); socket.on('sync_game_state', (state) => { applyGameState(state); }); socket.on('opponent_left', (message) => { alert(`Rakip bağlantısı kesildi. ${message}`); exitGameToModeSelect(); }); } }
+        
+        function selectGameMode(m){ 
+            myOnlineRole = null; isBotMode = false;
+            if(m==='local') startGame(false, false); 
+            else if(m==='cpu') { isBotMode = true; startGame(false, true); }
+            else { if (!socket) connectToServer(); showView('lobby'); document.getElementById('lobby-initial').classList.remove('hidden'); document.getElementById('lobby-waiting').classList.add('hidden'); } 
+        }
+        
+        function createRoom(){ if (!currentUser || !socket) { displayMsg("Sunucu hatası.", true); return; } document.getElementById('lobby-waiting').classList.remove('hidden'); document.getElementById('displayRoomCode').innerText = "Bekleniyor..."; socket.emit('create_room', currentUser.username); }
+        function joinRoom(){ const code = document.getElementById('roomCodeInput').value.trim().toUpperCase(); if (code.length < 6) { displayMsg("Geçersiz Kod", true); return; } if (!currentUser || !socket) { displayMsg("Sunucu hatası.", true); return; } socket.emit('join_room', code, currentUser.username); }
+        function cancelLobby(){ if (roomCode && socket) { socket.emit('leave_room', roomCode); } roomCode = null; myOnlineRole = null; document.getElementById('lobby-initial').classList.remove('hidden'); document.getElementById('lobby-waiting').classList.add('hidden'); showView('mode'); }
+        
+        function startGame(isOnline=false, isBot=false){ 
+            authContainer.classList.add('hidden'); gameContainer.classList.remove('hidden'); 
+            document.getElementById('onlineStatusBadge').classList.toggle('hidden',!isOnline);
+            document.getElementById('botStatusBadge').classList.toggle('hidden',!isBot);
+            setTimeout(()=>{ resize(); resetGame(isOnline, isBot); },100); 
+        }
+
+        const canvas=document.getElementById('gameCanvas'), ctx=canvas.getContext('2d'), statusText=document.getElementById('statusText'), msgEl=document.getElementById('message'), matchInfoEl=document.getElementById('matchInfo'); 
+        const TARGET_COLOR='#A85454'; let canvasWidth, canvasHeight, scoreHome=0, scoreAway=0, gameState='IDLE', intervalId=null, currentTurn='home', matchTime=0, timerInterval=null, isMatchFinished=false, isMatchPaused=false; 
+        const TARGET_DURATION_MS=60000, INTERVAL_MS=TARGET_DURATION_MS/90; let selectedPlayerIndex=0, selectedShotTypeIndex=0, selectedTargetId=0; 
+        const shotTypes=["Şut","Vole","Röveşata","Yarım Vole","Iska","Ofsayt","Kafa","Ayak Dışı","Serbest Vuruş","Penaltı"];
+        const targets=[{id:1,x:0.5,y:0.65,r:0.08,label:'1',type:'save',resultText:"save"},{id:2,x:0.35,y:0.35,r:0.05,label:'2',type:'goal',resultText:"goal"},{id:3,x:0.5,y:0.30,r:0.05,label:'3',type:'post',resultText:"post"},{id:4,x:0.65,y:0.35,r:0.05,label:'4',type:'goal',resultText:"goal"},{id:5,x:0.25,y:0.6,r:0.05,label:'5',type:'post',resultText:"post"},{id:6,x:0.3,y:0.85,r:0.05,label:'6',type:'goal',resultText:"goal"},{id:7,x:0.75,y:0.6,r:0.05,label:'7',type:'post',resultText:"post"},{id:8,x:0.7,y:0.85,r:0.05,label:'8',type:'goal',resultText:"goal"},{id:9,x:0.15,y:0.30,r:0.05,label:'9',type:'out',resultText:"out"},{id:10,x:0.85,y:0.30,r:0.05,label:'10',type:'out',resultText:"out"},{id:11,x:0.5,y:0.20,r:0.05,label:'11',type:'out',resultText:"out"}];
+        let ball={x:0.5,y:1.2,active:false,targetX:0,targetY:0};
+        const TEAMS={CHELSEA:{name:"Chelsea",abbr:"CHE",color:"#034694",textColor:"#fff"},ARSENAL:{name:"Arsenal",abbr:"ARS",color:"#EF0107",textColor:"#fff"},REALMADRID:{name:"Real Madrid",abbr:"RMD",color:"#0000",textColor:"#000"},GALATASARAY:{name:"Galatasaray",abbr:"GS",color:"#FEBE10",textColor:"#EF0107"},BARCELONA:{name:"Barcelona",abbr:"BAR",color:"#A50044",textColor:"#034694"},FENERBAHCE:{name:"Fenerbahçe",abbr:"FB",color:"#002d72",textColor:"#f6eb16"},BESIKTAS:{name:"Beşiktaş",abbr:"BJK",color:"#000000",textColor:"#fff"},TRABZONSPOR:{name:"Trabzonspor",abbr:"TS",color:"#8e1b37",textColor:"#3b96d2"},MANCHESTER:{name:"Man. United",abbr:"MUN",color:"#DA291C",textColor:"#000"}};
+        let homeTeamData=TEAMS.CHELSEA, awayTeamData=TEAMS.BARCELONA;
+
+        let squadViewSide = 'home'; // Hangi takımın kadrosuna bakıyoruz?
+
+        function fillTeamSelector() { const sel = document.getElementById('teamSelector'); sel.innerHTML = '<option value="" disabled selected>Takımını Seç...</option>'; Object.keys(TEAMS).forEach(key => { sel.innerHTML += `<option value="${key}">${TEAMS[key].name}</option>`; }); }
+        function changeTeam(key) { if(!TEAMS[key]) return; if(squadViewSide === 'home') homeTeamData = TEAMS[key]; else awayTeamData = TEAMS[key]; updateTeamLogos(); }
+        function assignTeams(){ const t=Object.keys(TEAMS); let h,a; do{h=t[Math.floor(Math.random()*t.length)];a=t[Math.floor(Math.random()*t.length)];}while(h===a); homeTeamData=TEAMS[h]; awayTeamData=TEAMS[a]; }
+        function updateTeamLogos(){ const updateElement = (id, text, bgColor, color) => { const els = document.querySelectorAll('#'+id); els.forEach(el => { if(el) { el.innerText = text; el.style.backgroundColor = bgColor; el.style.color = color; } }); }; updateElement('homeTeamLogo', homeTeamData.abbr, homeTeamData.color, homeTeamData.textColor); updateElement('homeTeamNameDisplay', homeTeamData.abbr, 'inherit', 'inherit'); updateElement('awayTeamLogo', awayTeamData.abbr, awayTeamData.color, awayTeamData.textColor); updateElement('awayTeamNameDisplay', awayTeamData.abbr, 'inherit', 'inherit'); document.querySelectorAll('#scoreHome').forEach(el => el.style.color = homeTeamData.abbr==="CHE"?'#1e40af':'#374151'); document.querySelectorAll('#scoreAway').forEach(el => el.style.color = awayTeamData.abbr==="BAR"?'#7c2d12':'#374151'); }
+        function generateMatchMetadata(){ matchInfoEl.innerHTML=`<div class="font-bold mb-ms text-center border-b border-gray-800 leading-tight">Stadyum Rastgele</div><div class="text-[14px] leading-tight">Hava: <span class="font-semibold">Gündüz, Güneşli</span></div>`;}
+        function logGoal(t,p,m){const l=document.getElementById('goalList');if(l.querySelector('p.italic'))l.innerHTML='';const d=document.createElement('div');d.className='flex justify-between items-center px-1 border-b border-gray-200';const s=t===homeTeamData.abbr?`style="color:${homeTeamData.color};font-weight:bold;"`:`style="color:${awayTeamData.abbr===t?awayTeamData.color:'inherit'};font-weight:bold;"`;d.innerHTML=`<span class="text-xs text-gray-700">${m}'</span><span class="text-sm font-semibold">${p}</span><span ${s}>${t}</span>`;l.appendChild(d);l.scrollTop=l.scrollHeight;}
+        
+        /* --- KADRO YÖNETİMİ --- */
+        const legendsGK = ["Buffon", "Rüştü", "Taffarel", "Casillas", "Neuer", "Schmeichel", "Kahn", "Mondragon", "Simovic", " Oscar Cordoba","Muslera","Peter Cech","Lehmann","Van Der Sar","Julio Cesar","Barthez","Victor Valdes","Dida","Lev Yashin"];
+
+        const legendsDF = ["Maldini", "Beckenbauer", "Cafu", "R. Carlos", "Popescu", "Carles Puyol", "Cannavaro", "Sergio Ramos", "Bülent Korkmaz", "Daniel Alves", "John Terry", "Nesta", "Pique", "Rio Ferdinand", "Lillian Thuram", "Sol Campbell", "Stam", "Philipp Lahm", "John Arne Riise", "Eric Abidal", "Vidic", "Patrick Evra", "Pepe", "Carlos Alberto", "Rafa Márquez", "Juliano Belletti", "Zambrotta", "Kolo Toure", "Eboue", "Ashley Cole", "Joe Cole", "William Gallas","Lauren","Gaël Clichy","Sylvinho","Maicon","Alex","Ricardo Carvalho","Giorgio Chiellini","Diego Godin","McNeill","Vincent Kompany","Jamie Carragher","J.Zanetti","Garry Neville"];
+
+        const legendsMID = ["Maradona", "Z.Zidane", "Ronaldinho", "Hagi", "Alex", "David Beckham", "Patrick Viera", "Gullit", "Rijkaard", "Xavi", "Iniesta", "Gerrard", "Lampard", "Pirlo", "Modric", "Luis Figo", "Felipe Melo", "Edgar Davids", "Paul Scholes", "Wesley Sneijder", "Harry Kewell", "Seedorf", "Kaka Leite", "Abdel Kader Keita", "Juninho", "Zico", "Arda Turan", "Emre Belözoglu", "Nedved", "Franck Ribery", "Arjen Robben", "M.Ballack", "Makalele", "Malouda", "M.Essien", "Van Der Vaart", "Robert Pires", "Hidetoshi Nakata", "Jay-Jay Okocha", "Guti", "Deco", "Yaya Toure", "Gilberto Silva", "Cesc Fàbregas", "Shaun Wright-Phillips", "Thomas Gravesen", "Nakamura", "Gattuso","Frank Ribery","Arjen Robben","Robert Pires","P.Senderos","Massimo Ambrosini","Rui Costa","John Obi Mikel","Lassana Diarra","Yıldıray Baştürk","Fabian Ernst","Hamit Altıntop","Nuri Şahin"];
+
+        const legendsFWD = ["Pele", "Didier Drogba", "Kanoute", "Arouna Kone", "Messi", "C.Ronaldo", "Cruyff", "Henry", "Bergkamp", "Milan Baros", "Vagner Love", "Jo", "Arshavin", "Rummenigge", "Van Basten", "Ronaldo (R9)", "Batistuta", "Ruud Van Nistelrooy", "Burak Yılmaz", "Quaresma", "Zlatan İbrahimovic", "S.Kalou", "Samuel Eto'o", "Fernando Torres", "Francesco Totti", "David Villa", "Neymar", "Peter Crouch", "Del Piero", "Trezeguet", "Javier Saviola", "Hernán Crespo", "Michael Owen", "Raul", "Andriy Shevchenko", "Nihat Kahveci", "Henrik Larsson", "Emmanuel Adebayor", "Robin van Persie", "Falcao", "Hulk", "Adrian Mutu", "Eidur Gudjohnsen", "Nicolas Anelka", "Oscar Cardozo", "Filippo Inzaghi", "Alberto Gilardino", "Miroslav Klose", "Kun Agüero", "Diego Forlan", "Luis Fabiano", "G.Higuain", "Tuncay Şanlı","Adriano","Bergkamp","Theo Walcott",,"Michael Owen","Kevin Kuranyi","Halil Altıntop","Lukas Podolski","Grafite","Fatih Tekke","Wayne Rooney","Cris Boyd"];
+
+        const legendsMGR =  ["Fatih Terim", "Alex Ferguson", "Jose Mourinho", "Guardiola", "Klopp", "Ancelotti", "Fabio Capello", "Rafael Benítez", "Arsen Wenger", "Zidane (TD)", "Cruyff (TD)", "Diego Simeone", "Conte", "Del Bosque", "Lippi", "Trapattoni","Mircea Lucescu","Mikel Arteta","Roberto Mancini","Ronald Koeman","Diego Simeone","Jupp Derwall","Marcelo Bielsa","Didier Deschamps"," Joachim Löw"," Guus Hiddink","Frank Rijkaard"];
+
+        let poolGK=[...legendsGK],poolDF=[...legendsDF],poolMID=[...legendsMID],poolFWD=[...legendsFWD],poolMGR=[...legendsMGR],homeTeam=[],awayTeam=[],homeManager=null,awayManager=null,homeCaptain=null,awayCaptain=null,poolMode='gk';
+        const squadListEl=document.getElementById('squadList'),managerDisplayEl=document.getElementById('managerDisplay'),poolListEl=document.getElementById('poolList');
+
+        function saveSquad(){ if(!currentUser){alert(TRANSLATIONS[currentLang].loginLink);return;} currentUser.savedLineup={h:homeTeam,a:awayTeam,hm:homeManager,am:awayManager,hc:homeCaptain,ac:awayCaptain}; updateUser(currentUser); alert("Kadro kaydedildi!"); }
+        function loadSquad(){ if(!currentUser||!currentUser.savedLineup){alert("Kayıtlı kadro yok.");return;} const s=currentUser.savedLineup; homeTeam=[...s.h]; awayTeam=[...s.a]; homeManager=s.hm; awayManager=s.am; homeCaptain=s.hc; awayCaptain=s.ac; syncPools(); renderSquadList(); renderManager(); renderPool(); alert("Kadro yüklendi!"); }
+        function syncPools(){ poolGK=[...legendsGK]; poolDF=[...legendsDF]; poolMID=[...legendsMID]; poolFWD=[...legendsFWD]; poolMGR=[...legendsMGR]; const remove=(p)=>{if(poolGK.includes(p))poolGK=poolGK.filter(x=>x!==p);else if(legendsDF.includes(p))poolDF=poolDF.filter(x=>x!==p);else if(legendsMID.includes(p))poolMID=poolMID.filter(x=>x!==p);else if(legendsFWD.includes(p))poolFWD=poolFWD.filter(x=>x!==p);}; [...homeTeam,...awayTeam].forEach(p=>remove(p)); if(homeManager)poolMGR=poolMGR.filter(x=>x!==homeManager); if(awayManager)poolMGR=poolMGR.filter(x=>x!==awayManager); }
+        
+        function selectSide(s){ 
+            squadViewSide = s; // Sadece görünümü değiştiriyoruz, oyun sırasını değil
+            const btnHome = document.getElementById('btnHome'); const btnAway = document.getElementById('btnAway'); 
+            btnHome.classList.toggle('active', s==='home'); btnAway.classList.toggle('active', s==='away'); 
+            
+            // Eğer online moddaysak ve baktığımız taraf bizim tarafımız değilse pool'u gizle
+            let isViewingOpponent = false;
+            if(myOnlineRole && s !== myOnlineRole) isViewingOpponent = true;
+            if(isBotMode && s === 'away') isViewingOpponent = true;
+
+            const poolContainer = document.getElementById('poolContainer');
+            const opponentMsg = document.getElementById('opponentViewMsg');
+
+            if(isViewingOpponent) {
+                poolContainer.classList.add('hidden');
+                opponentMsg.classList.remove('hidden');
+            } else {
+                poolContainer.classList.remove('hidden');
+                opponentMsg.classList.add('hidden');
+            }
+
+            renderSquadList(); renderManager(); renderPool(); 
+            const currentTeamKey = (s === 'home') ? Object.keys(TEAMS).find(key => TEAMS[key].abbr === homeTeamData.abbr) : Object.keys(TEAMS).find(key => TEAMS[key].abbr === awayTeamData.abbr); 
+            if(currentTeamKey) document.getElementById('teamSelector').value = currentTeamKey; 
+            
+            // Takım seçiciyi de koru
+            document.getElementById('teamSelector').disabled = isViewingOpponent;
+        }
+
+        function renderSquadList(){
+            const cT = squadViewSide === 'home' ? homeTeam : awayTeam;
+            const cC = squadViewSide === 'home' ? homeCaptain : awayCaptain;
+            squadListEl.innerHTML=''; document.getElementById('squadCount').innerText=cT.length;
+            
+            // Koruma Kontrolü
+            let isReadOnly = false;
+            if (myOnlineRole && squadViewSide !== myOnlineRole) isReadOnly = true;
+            if (isBotMode && squadViewSide === 'away') isReadOnly = true;
+
+            if(cT.length===0){squadListEl.innerHTML=`<p class="text-gray-900 text-center mt-4 bold">${TRANSLATIONS[currentLang].selectPlayersMsg}</p>`;return;}
+            
+            cT.forEach((p,i)=>{
+                const d=document.createElement('div');
+                d.className='group flex justify-between items-center border-b border-gray-200 py-1 hover:bg-white-50/50 transition-colors';
+                
+                let removeBtnHTML = `<span class="text-xs text-red-400 hover:text-red-700 font-bold cursor-pointer px-2" onclick="removePlayer('${p}','${squadViewSide}')">X</span>`;
+                if(isReadOnly) removeBtnHTML = '';
+
+                d.innerHTML=`<div class="flex-1 cursor-pointer flex items-center" ${!isReadOnly ? `onclick="setCaptain('${p}')"` : ''}><span class="text-gray-500 w-5 text-xs">${i+1}.</span><span class="${(p===cC)?'font-bold text-gray-900':'text-gray-800'}">${p}</span>${(p===cC)?'<span class="text-red-600 font-bold ml-1 text-sm">(C)</span>':''}</div>${removeBtnHTML}`;
+                squadListEl.appendChild(d);
+            });
+        }
+
+        function renderManager(){const m=squadViewSide==='home'?homeManager:awayManager;managerDisplayEl.innerText=m||'Seçilmedi';}
+        function setPoolType(t){poolMode=t;document.querySelectorAll('.pos-btn').forEach(b=>b.classList.remove('selected'));document.querySelector(`.pos-btn[onclick*="'${t}'"]`).classList.add('selected');renderPool();}
+        function renderPool(){poolListEl.innerHTML='';let p;switch(poolMode){case 'gk':p=poolGK;break;case 'def':p=poolDF;break;case 'mid':p=poolMID;break;case 'fwd':p=poolFWD;break;case 'mgr':p=poolMGR;break;}if(!p||p.length===0){poolListEl.innerHTML='<p class="text-gray-600 text-center mt-4 italic">Hepsi seçildi!</p>';return;}p.forEach(x=>{const d=document.createElement('div');d.className='player-item text-gray-900 text-sm hover:bg-gray-100 px-2 rounded cursor-pointer border-b border-dashed border-gray-100';d.innerText=x;d.onclick=()=>addPlayer(x,poolMode,squadViewSide);poolListEl.appendChild(d);});}
+        function setCaptain(p){
+            if (myOnlineRole && squadViewSide !== myOnlineRole) return;
+            if (isBotMode && squadViewSide === 'away') return;
+            if(squadViewSide==='home')homeCaptain=(homeCaptain===p?null:p);else awayCaptain=(awayCaptain===p?null:p);renderSquadList();}
+        
+        function addPlayer(p,t,s){
+            if (myOnlineRole && s !== myOnlineRole) return;
+            if (isBotMode && s === 'away') return;
+
+            if(t==='mgr'){if(s==='home'){if(homeManager)poolMGR.push(homeManager);homeManager=p;}else{if(awayManager)poolMGR.push(awayManager);awayManager=p;}poolMGR=poolMGR.filter(x=>x!==p);renderManager();renderPool();return;}const tm=s==='home'?homeTeam:awayTeam;if(tm.length>=11){alert(TRANSLATIONS[currentLang].squadFull);return;}tm.push(p);let pl;switch(t){case 'gk':pl=poolGK;break;case 'def':pl=poolDF;break;case 'mid':pl=poolMID;break;case 'fwd':pl=poolFWD;break;}const idx=pl.indexOf(p);if(idx>-1)pl.splice(idx,1);renderSquadList();renderPool();}
+        
+        function removePlayer(p,s){
+            if (myOnlineRole && s !== myOnlineRole) return;
+            if (isBotMode && s === 'away') return;
+
+            const tm=s==='home'?homeTeam:awayTeam;const idx=tm.indexOf(p);if(idx>-1){tm.splice(idx,1);if(s==='home'&&homeCaptain===p)homeCaptain=null;if(s==='away'&&awayCaptain===p)awayCaptain=null;if(legendsGK.includes(p))poolGK.push(p);else if(legendsDF.includes(p))poolDF.push(p);else if(legendsMID.includes(p))poolMID.push(p);else if(legendsFWD.includes(p))poolFWD.push(p);renderSquadList();renderPool();}}
+        function removeManager(){
+            if (myOnlineRole && squadViewSide !== myOnlineRole) return;
+            if (isBotMode && squadViewSide === 'away') return;
+            if(squadViewSide==='home'&&homeManager){poolMGR.push(homeManager);homeManager=null;}else if(squadViewSide==='away'&&awayManager){poolMGR.push(awayManager);awayManager=null;}renderManager();renderPool();}
+
+        /* --- BOT Logic --- */
+        function autoFillBotSquad() {
+            // Bot is always Away team in this logic
+            awayTeam = [];
+            // Pick 1 GK
+            const gk = poolGK[Math.floor(Math.random()*poolGK.length)];
+            awayTeam.push(gk); poolGK = poolGK.filter(p=>p!==gk);
+            // Pick 4 DEF
+            for(let i=0;i<4;i++) { const p=poolDF[Math.floor(Math.random()*poolDF.length)]; awayTeam.push(p); poolDF=poolDF.filter(x=>x!==p); }
+            // Pick 4 MID
+            for(let i=0;i<4;i++) { const p=poolMID[Math.floor(Math.random()*poolMID.length)]; awayTeam.push(p); poolMID=poolMID.filter(x=>x!==p); }
+            // Pick 2 FWD
+            for(let i=0;i<2;i++) { const p=poolFWD[Math.floor(Math.random()*poolFWD.length)]; awayTeam.push(p); poolFWD=poolFWD.filter(x=>x!==p); }
+            // Manager
+            awayManager = poolMGR[Math.floor(Math.random()*poolMGR.length)]; poolMGR=poolMGR.filter(x=>x!==awayManager);
+            
+            renderSquadList(); renderManager(); renderPool();
+        }
+
+        function playBotTurn() {
+            if(!isBotMode || isMatchFinished || isMatchPaused) return;
+            
+            // Step 1: Roll Player
+            if(gameState === 'IDLE') {
+                handleAction(); // Start Rolling
+                setTimeout(() => {
+                    handleAction(); // Stop Rolling -> Waiting Type
+                    setTimeout(playBotTurn, 1000);
+                }, 1500);
+            }
+            // Step 2: Roll Type
+            else if(gameState === 'WAITING_TYPE') {
+                handleAction(); // Start Rolling Type
+                setTimeout(() => {
+                    handleAction(); // Stop Rolling Type
+                    if(gameState === 'ANIMATING') { /* Iska/Offside */ }
+                    else { setTimeout(playBotTurn, 1000); }
+                }, 1500);
+            }
+            // Step 3: Roll Target
+            else if(gameState === 'WAITING_TARGET') {
+                handleAction(); // Start Rolling Target
+                setTimeout(() => {
+                    handleAction(); // Stop & Shoot
+                }, 1200);
+            }
+        }
+
+        function handleAction(){
+            if (roomCode && myOnlineRole && currentTurn !== myOnlineRole) { statusText.innerText = TRANSLATIONS[currentLang].turnOpponent; return; }
+            if(isMatchFinished||isMatchPaused)return;
+            const cT=currentTurn==='home'?homeTeam:awayTeam; const tN=currentTurn==='home'?homeTeamData.name:awayTeamData.name;
+            
+            if(gameState==='IDLE'){
+                if(cT.length===0){statusText.innerText=TRANSLATIONS[currentLang].selectPlayersMsg;return;}
+                if(!timerInterval) { if ((roomCode && myOnlineRole === 'home') || (!roomCode && !isBotMode) || (isBotMode && currentTurn === 'home')) { startMatchTimer(); } else if (roomCode && myOnlineRole === 'away') { statusText.innerText = TRANSLATIONS[currentLang].hostWaiting; return; } }
+                document.querySelectorAll('.pause-resume-btn').forEach(b => {b.classList.remove('hidden'); b.disabled=false;});
+                gameState='ROLLING_PLAYER';
+                document.querySelectorAll('.action-btn').forEach(b => { b.innerText=TRANSLATIONS[currentLang].pauseBtn; b.classList.add("bg-gray-300"); });
+                statusText.innerText=`${tN} ...`;startRolling(1,cT.length);
+            } 
+            else if(gameState==='ROLLING_PLAYER'){
+                stopRolling();
+                selectedPlayerIndex=parseInt(document.querySelector('.roulette-display').innerText)-1;
+                
+                // --- KALECİ KONTROLÜ (YENİ EKLENDİ) ---
+                if(selectedPlayerIndex === 0) {
+                    const isKick = Math.random() < 0.5;
+                    const msg = isKick ? TRANSLATIONS[currentLang].keeperKick : TRANSLATIONS[currentLang].keeperPass;
+                    showMessage(msg, "text-blue-800");
+                    statusText.innerText = TRANSLATIONS[currentLang].playerSelectAgain;
+                    gameState = 'IDLE'; 
+                    document.querySelectorAll('.action-btn').forEach(b => { 
+                        b.innerText=TRANSLATIONS[currentLang].startBtn; 
+                        b.classList.remove("bg-gray-300","bg-yellow-100");
+                        b.classList.add("bg-yellow-100"); 
+                    });
+                    return; 
+                }
+                // -------------------------------------
+
+                statusText.innerText=`${cT[selectedPlayerIndex]} ...`;
+                gameState='WAITING_TYPE';
+                document.querySelectorAll('.action-btn').forEach(b => { b.innerText=TRANSLATIONS[currentLang].chooseShot; b.classList.remove("bg-gray-300","bg-yellow-100");b.classList.add("bg-yellow-100"); });
+            }
+            else if(gameState==='WAITING_TYPE'){gameState='ROLLING_TYPE';document.querySelectorAll('.action-btn').forEach(b => { b.innerText=TRANSLATIONS[currentLang].pauseBtn; b.classList.add("bg-gray-300"); });statusText.innerText=TRANSLATIONS[currentLang].decidingShot;startRolling(1,shotTypes.length);}
+            else if(gameState==='ROLLING_TYPE'){stopRolling();selectedShotTypeIndex=parseInt(document.querySelector('.roulette-display').innerText)-1;const t=shotTypes[selectedShotTypeIndex];statusText.innerText=`Karar: ${t}`;if(t==="Iska"||t==="Ofsayt"){gameState='ANIMATING';document.querySelectorAll('.action-btn').forEach(b => { b.disabled=true; b.innerText=t.toUpperCase(); });showMessage(`${t==="Iska"?TRANSLATIONS[currentLang].miss:TRANSLATIONS[currentLang].offside}`,t==="Iska"?"text-gray-600":"text-red-700");setTimeout(()=>{resetTurn();},2000);return;}gameState='WAITING_TARGET';document.querySelectorAll('.action-btn').forEach(b => { b.innerText=t==="Penaltı"?"PENALTI":"ŞUT"; b.classList.remove("bg-gray-300");b.classList.add("bg-yellow-100"); });}
+            else if(gameState==='WAITING_TARGET'){gameState='ROLLING_TARGET';document.querySelectorAll('.action-btn').forEach(b => { b.innerText=TRANSLATIONS[currentLang].pauseBtn; b.classList.add("bg-gray-300"); });statusText.innerText=TRANSLATIONS[currentLang].goalKeeper;startRolling(1,targets.length);}
+            else if(gameState==='ROLLING_TARGET'){stopRolling();selectedTargetId=parseInt(document.querySelector('.roulette-display').innerText);gameState='ANIMATING';document.querySelectorAll('.action-btn').forEach(b => { b.disabled=true; b.innerText="..."; });shootBall(targets.find(x=>x.id===selectedTargetId));}
+        }
+        
+        function getGameState() { return { currentTurn, scoreHome, scoreAway, matchTime, gameState, homeTeam, awayTeam, homeManager, awayManager, homeCaptain, awayCaptain, homeTeamDataAbbr: homeTeamData.abbr, awayTeamDataAbbr: awayTeamData.abbr, goalLogHTML: document.getElementById('goalList').innerHTML }; }
+        function applyGameState(state) {
+            const findTeamByAbbr = (abbr) => Object.values(TEAMS).find(t => t.abbr === abbr);
+            homeTeamData = findTeamByAbbr(state.homeTeamDataAbbr); awayTeamData = findTeamByAbbr(state.awayTeamDataAbbr);
+            currentTurn = state.currentTurn; scoreHome = state.scoreHome; scoreAway = state.scoreAway; matchTime = state.matchTime; gameState = state.gameState;
+            homeTeam = state.homeTeam; awayTeam = state.awayTeam; homeManager = state.homeManager; awayManager = state.awayManager; homeCaptain = state.homeCaptain; awayCaptain = state.awayCaptain;
+            updateTeamLogos(); document.querySelectorAll('#scoreHome').forEach(el => el.innerText = scoreHome); document.querySelectorAll('#scoreAway').forEach(el => el.innerText = scoreAway);
+            const goalListEl = document.getElementById('goalList'); if(goalListEl) goalListEl.innerHTML = state.goalLogHTML;
+            
+            // Format time for 90 minute match
+            const displayTime = String(matchTime).padStart(2, '0') + ":00";
+            document.querySelectorAll('.timer-display').forEach(el => el.innerText = displayTime);
+            
+            if (!timerInterval) startMatchTimer();
+            syncPools(); renderSquadList(); renderManager(); renderPool();
+            if (currentTurn === myOnlineRole) { document.querySelectorAll('.action-btn').forEach(b => b.disabled=false); document.querySelectorAll('.pause-resume-btn').forEach(b => {b.disabled=false; b.classList.remove('hidden')}); statusText.innerText = TRANSLATIONS[currentLang].turnYou + ` ${currentTurn === 'home' ? homeTeamData.name : awayTeamData.name}!`; } 
+            else { document.querySelectorAll('.action-btn').forEach(b => b.disabled=true); document.querySelectorAll('.pause-resume-btn').forEach(b => {b.disabled=true; b.classList.remove('hidden')}); statusText.innerText = TRANSLATIONS[currentLang].turnOpponent; }
+            document.querySelectorAll('.action-btn').forEach(b => { b.innerText=TRANSLATIONS[currentLang].startBtn; b.classList.remove("bg-gray-300","text-gray-500","opacity-50"); b.classList.add("bg-yellow-100"); }); document.querySelectorAll('.roulette-display').forEach(el => el.innerText = "--"); selectSide(squadViewSide);
+        }
+
+        function resetTurn(){
+            if(isMatchPaused){gameState='IDLE';document.querySelectorAll('.action-btn').forEach(b => { b.disabled=true; b.innerText=TRANSLATIONS[currentLang].startBtn; b.classList.remove("bg-gray-300","bg-yellow-100"); });document.querySelectorAll('.roulette-display').forEach(el => el.innerText="--");statusText.innerText=TRANSLATIONS[currentLang].gamePaused;return;}
+            currentTurn=currentTurn==='home'?'away':'home';
+            
+            if (roomCode && socket) { const state = getGameState(); socket.emit('game_action', roomCode, state); document.querySelectorAll('.action-btn').forEach(b => b.disabled=true); document.querySelectorAll('.pause-resume-btn').forEach(b => b.disabled=true); statusText.innerText = TRANSLATIONS[currentLang].turnOpponent; } 
+            else if (isBotMode && currentTurn === 'away') {
+                 document.querySelectorAll('.action-btn').forEach(b => b.disabled=true);
+                 statusText.innerText = TRANSLATIONS[currentLang].turnBot;
+                 setTimeout(playBotTurn, 1000);
+            }
+            else { document.querySelectorAll('.action-btn').forEach(b => b.disabled=false); statusText.innerText=`${currentTurn==='home'?homeTeamData.name:awayTeamData.name}`; }
+            
+            gameState='IDLE'; document.querySelectorAll('.action-btn').forEach(b => { b.classList.remove("bg-gray-300","bg-yellow-100"); b.classList.add("bg-yellow-100"); b.innerText=TRANSLATIONS[currentLang].startBtn; }); document.querySelectorAll('.roulette-display').forEach(el => el.innerText="--"); 
+            // Görünüm tarafını değiştirmiyoruz, kullanıcı isterse kendi değiştirir. Sadece oyun sırasını güncelledik.
+        }
+        function resize(){canvas.width=canvas.offsetWidth;canvas.height=canvas.offsetHeight;canvasWidth=canvas.width;canvasHeight=canvas.height;draw();}
+        
+        function resetGame(isOnline = false, isBot = false){
+            scoreHome=0;scoreAway=0;matchTime=0;isMatchFinished=false;isMatchPaused=false;gameState='IDLE';currentTurn='home';homeCaptain=null;awayCaptain=null;
+            document.querySelectorAll('#scoreHome').forEach(el => el.innerText='0'); document.querySelectorAll('#scoreAway').forEach(el => el.innerText='0');
+            if (timerInterval) clearInterval(timerInterval); timerInterval = null; 
+            document.querySelectorAll('.timer-display').forEach(el => { el.innerText = '00:00'; el.classList.remove("text-red-800", "font-bold"); });
+            document.getElementById('statusText').innerText=TRANSLATIONS[currentLang].gameStarting;document.getElementById('resetBtn').classList.add('hidden');
+            document.querySelectorAll('.pause-resume-btn').forEach(b => {b.classList.add('hidden'); b.innerText=TRANSLATIONS[currentLang].pauseBtn; b.classList.replace('bg-blue-200','bg-gray-300')});
+            msgEl.classList.add('opacity-0');
+            document.querySelectorAll('.action-btn').forEach(b => { b.disabled=false; b.innerText=TRANSLATIONS[currentLang].startBtn; b.classList.remove("bg-gray-300","text-gray-500","opacity-50"); b.classList.add("bg-yellow-100"); });
+            const goalListEl = document.getElementById('goalList'); if(goalListEl) goalListEl.innerHTML=`<p class="text-gray-500 text-xs italic text-center">${TRANSLATIONS[currentLang].noGoals}</p>`;
+            homeTeam=[]; awayTeam=[]; homeManager=null; awayManager=null; poolGK=[...legendsGK]; poolDF=[...legendsDF]; poolMID=[...legendsMID]; poolFWD=[...legendsFWD]; poolMGR=[...legendsMGR];
+            assignTeams(); fillTeamSelector(); updateTeamLogos(); generateMatchMetadata();
+            
+            if(isOnline && myOnlineRole) { 
+                selectSide(myOnlineRole); 
+                statusText.innerText = `${TRANSLATIONS[currentLang].turnYou} ${myOnlineRole === 'home' ? homeTeamData.name : awayTeamData.name}!`; 
+            } else if (isBot) {
+                selectSide('home'); // Player is Home
+                autoFillBotSquad(); // Bot fills Away
+                statusText.innerText = `${TRANSLATIONS[currentLang].turnYou} ${homeTeamData.name}!`;
+            } else { 
+                selectSide(currentTurn); 
+            }
+            setPoolType('gk');
+            updateLanguage();
+        }
+        
+        function startMatchTimer() {
+            if (timerInterval) clearInterval(timerInterval);
+            const displayEls = document.querySelectorAll('.timer-display');
+            
+            // 90 minutes in real 60 seconds -> 1 game minute every ~666ms
+            const speed = 666; 
+            
+            timerInterval = setInterval(() => {
+                if (!isMatchPaused && !isMatchFinished) {
+                    matchTime++; // Now represents minutes (0-90)
+                    const displayTime = String(matchTime).padStart(2, '0') + ":00";
+                    displayEls.forEach(el => el.innerText = displayTime);
+                    
+                    if (matchTime >= 90) {
+                        isMatchFinished = true; clearInterval(timerInterval); timerInterval = null;
+                        displayEls.forEach(el => { el.innerText = TRANSLATIONS[currentLang].gameFinished; el.classList.add("text-red-800", "font-bold"); });
+                        document.querySelectorAll('.action-btn').forEach(b => { b.disabled=true; b.innerText="BİTTİ"; });
+                        document.getElementById('resetBtn').classList.remove('hidden'); document.querySelectorAll('.pause-resume-btn').forEach(b => b.classList.add('hidden')); statusText.innerText = `${TRANSLATIONS[currentLang].gameFinished} ${scoreHome} - ${scoreAway}`;
+                    }
+                }
+            }, speed);
+        }
+
+        function togglePauseResume() {
+            if (roomCode && myOnlineRole && currentTurn !== myOnlineRole) { statusText.innerText = TRANSLATIONS[currentLang].turnOpponent; return; }
+            if (isBotMode && currentTurn === 'away') return; // Bot sırasında durdurma olmasın
+
+            isMatchPaused = !isMatchPaused;
+            document.querySelectorAll('.pause-resume-btn').forEach(btn => {
+                if (isMatchPaused) {
+                    btn.innerText = TRANSLATIONS[currentLang].resumeBtn; btn.classList.replace('bg-gray-300', 'bg-blue-200');
+                    document.querySelectorAll('.action-btn').forEach(b => b.disabled=true); statusText.innerText = TRANSLATIONS[currentLang].gamePaused;
+                } else {
+                    btn.innerText = TRANSLATIONS[currentLang].pauseBtn; btn.classList.replace('bg-blue-200', 'bg-gray-300');
+                    if (gameState === 'IDLE' || gameState.startsWith('ROLLING')) document.querySelectorAll('.action-btn').forEach(b => b.disabled=false);
+                    statusText.innerText = `${currentTurn==='home'?homeTeamData.name:awayTeamData.name}`;
+                }
+            });
+            draw(); 
+        }
+
+        function startRolling(min, max) { clearInterval(intervalId); intervalId = setInterval(() => { const v = Math.floor(Math.random() * (max - min + 1)) + min; document.querySelectorAll('.roulette-display').forEach(el => el.innerText = v); }, 50); }
+        function stopRolling() { clearInterval(intervalId); }
+        function showMessage(text, colorClass = "text-green-700") { msgEl.innerText = text; msgEl.className = `absolute bottom-20 text-4xl font-bold ${colorClass} opacity-100 transition-opacity duration-500 pointer-events-none transform -rotate-6 bg-white/90 px-4 py-1 border-2 border-black rounded-lg`; setTimeout(() => { msgEl.classList.add('opacity-0'); }, 1500); }
+        function shootBall(target) { ball.active = true; ball.targetX = target.x * canvasWidth; ball.targetY = target.y * canvasHeight; ball.hitTarget = target; draw(); }
+        function handleResult(target) {
+            const player = currentTurn === 'home' ? homeTeam[selectedPlayerIndex] : awayTeam[selectedPlayerIndex];
+            const teamAbbr = currentTurn === 'home' ? homeTeamData.abbr : awayTeamData.abbr;
+            const isCaptain = (currentTurn === 'home' && player === homeCaptain) || (currentTurn === 'away' && player === awayCaptain);
+            let messageText = TRANSLATIONS[currentLang][target.resultText]; let messageColor = "text-gray-800";
+            if (isCaptain) { if (target.type === 'post' && Math.random() < 0.5) { target.type = 'goal'; messageText = TRANSLATIONS[currentLang].captainGoal; messageColor = "text-yellow-700"; } else if (target.type === 'save' && Math.random() < 0.3) { target.type = 'goal'; messageText = TRANSLATIONS[currentLang].captainGoal; messageColor = "text-yellow-700"; } }
+            if (target.type === 'goal') {
+                if (currentTurn === 'home') scoreHome++; else scoreAway++;
+                document.querySelectorAll('#scoreHome').forEach(el => el.innerText = scoreHome); document.querySelectorAll('#scoreAway').forEach(el => el.innerText = scoreAway);
+                logGoal(teamAbbr, player, matchTime); messageColor = "text-green-700";
+            } else if (target.type === 'save') { messageColor = "text-blue-700"; } else if (target.type === 'post') { messageColor = "text-red-700"; } else if (target.type === 'out') { messageColor = "text-gray-600"; }
+            showMessage(messageText, messageColor); setTimeout(() => { resetTurn(); }, 1500); 
+        }
+
+        function drawSketchyLine(x1,y1,x2,y2,c='#2d3748',w=3){ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineWidth=w;ctx.strokeStyle=c;ctx.lineCap='round';let s=Math.hypot(x2-x1,y2-y1)/10;for(let i=1;i<=s;i++){let t=i/s;ctx.lineTo(x1+(x2-x1)*t+(Math.random()-0.5)*2,y1+(y2-y1)*t+(Math.random()-0.5)*2);}ctx.stroke();}
+        function drawSketchyCircle(x,y,r,c,t){ctx.beginPath();ctx.strokeStyle=c;ctx.lineWidth=3;for(let i=0;i<=360;i+=20){let ra=i*Math.PI/180;let px=x+Math.cos(ra)*(r+(Math.random()-0.5)*(r*0.1));let py=y+Math.sin(ra)*(r+(Math.random()-0.5)*(r*0.1));if(i===0)ctx.moveTo(px,py);else ctx.lineTo(px,py);}ctx.closePath();ctx.stroke();ctx.fillStyle=c;ctx.font=`bold ${r*1.5}px "Patrick Hand"`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(t,x,y);}
+        function draw(){ctx.clearRect(0,0,canvasWidth,canvasHeight);ctx.beginPath();ctx.strokeStyle='#a0c0e0';ctx.lineWidth=1;for(let y=0;y<canvasHeight;y+=30){ctx.moveTo(0,y);ctx.lineTo(canvasWidth,y);}ctx.stroke();ctx.beginPath();ctx.strokeStyle='#ffcccc';ctx.lineWidth=2;ctx.moveTo(40,0);ctx.lineTo(40,canvasHeight);ctx.stroke();
+            const gw=canvasWidth*0.5,gh=canvasHeight*0.5,gx=(canvasWidth-gw)/2,gy=canvasHeight*0.3;drawSketchyLine(gx,gy,gx,gy+gh,'#000',5);drawSketchyLine(gx+gw,gy,gx+gw,gy+gh,'#000',5);drawSketchyLine(gx,gy,gx+gw,gy,'#000',5);ctx.globalAlpha=0.3;for(let i=0;i<=10;i++){let x=gx+(gw*(i/10));drawSketchyLine(x,gy,x,gy+gh,'#555',1);}for(let i=0;i<=10;i++){let y=gy+(gh*(i/10));drawSketchyLine(gx,y,gx+gw,y,'#555',1);}ctx.globalAlpha=1.0;
+            const kx=canvasWidth*0.5,ky=canvasHeight*0.65,size=canvasHeight*0.2;ctx.beginPath();ctx.arc(kx,ky-size/2,size/4,0,Math.PI*2);ctx.strokeStyle='#000';ctx.lineWidth=3;ctx.stroke();ctx.strokeRect(kx-size/4,ky-size/4,size/2,size/2);ctx.fillStyle='#000';ctx.font=`bold ${size/3}px "Patrick Hand"`;ctx.fillText("1",kx,ky);drawSketchyLine(kx-size/4,ky-size/4,kx-size/1.5,ky-size/1.5);drawSketchyLine(kx+size/4,ky-size/4,kx+size/1.5,ky-size/1.5);drawSketchyLine(kx-size/6,ky+size/4,kx-size/6,ky+size/1.5);drawSketchyLine(kx+size/6,ky+size/4,kx+size/6,ky+size/1.5);
+            targets.forEach(t=>{if(t.id!==1)drawSketchyCircle(t.x*canvasWidth,t.y*canvasHeight,t.r*canvasWidth,TARGET_COLOR,t.label);});
+            if(ball.active){ball.x+=(ball.targetX-ball.x)*0.1;ball.y+=(ball.targetY-ball.y)*0.1;let d=Math.hypot(ball.targetX-ball.x,ball.targetY-ball.y);let s=10+(d/10);if(s>30)s=30;if(s<10)s=10;ctx.fillStyle='white';ctx.strokeStyle='black';ctx.lineWidth=2;ctx.beginPath();ctx.arc(ball.x,ball.y,s,0,Math.PI*2);ctx.fill();ctx.stroke();if(d<5){ball.active=false;handleResult(ball.hitTarget);}else requestAnimationFrame(draw);}else if(isMatchPaused){ctx.fillStyle='rgba(0,0,0,0.5)';ctx.fillRect(0,0,canvasWidth,canvasHeight);ctx.fillStyle='white';ctx.font=`bold ${canvasHeight/10}px "Patrick Hand"`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(TRANSLATIONS[currentLang].gamePaused,canvasWidth/2,canvasHeight/2);}
+        }
+        window.addEventListener('resize',resize);
+
+        showView('login');
+    </script>
+</body>
+</html>
